@@ -24,7 +24,7 @@ export function extractStatusMetrics(data: PivotRenewal[]): StatusMetrics {
       acc.active += summary.ACTIVE?.count || 0;
       acc.rejected += summary.REJECT?.count || 0;
       acc.suspended += summary.SUSPENDED?.count || 0;
-      acc.total += Number(item.total_mandates ?? 0);
+      acc.total += Number(item.total ?? item.total_mandates ?? 0);
       return acc;
     },
     { active: 0, rejected: 0, suspended: 0, total: 0 }
@@ -34,56 +34,40 @@ export function extractStatusMetrics(data: PivotRenewal[]): StatusMetrics {
 }
 
 export function transformWeeklyData(data: PivotRenewal[]): WeeklyData[] {
-  // Check if all data points belong to the same month
-  const uniqueMonths = new Set(data.map(item => item.Mandate_Month))
-  const isSingleMonth = uniqueMonths.size === 1
+  // Use the week field directly from API response, or fallback to legacy fields
+  const weeklyData = data.map((item) => {
+    const weekNumber = item.week ?? item.Mandate_Week_Of_Month ?? item.Mandate_Week_Of_Year ?? 0;
+    const total = Number(item.total ?? item.total_mandates ?? 0);
+    const summary = item.status_summary || {};
+    const active = summary.ACTIVE?.count || 0;
+    const rejected = summary.REJECT?.count || 0;
+    const suspended = summary.SUSPENDED?.count || 0;
+    
+    // Successful mandates are those with ACTIVE status
+    const successful = active;
+    
+    // Calculate conversion rate
+    const conversionRate = total > 0 && successful > 0
+      ? parseFloat(((successful / total) * 100).toFixed(2))
+      : 0;
 
-  // Map to intermediate format with determined label
-  const labeledData = data.map((item) => ({
-    label: isSingleMonth && item.Mandate_Week_Of_Month != null
-      ? `W${item.Mandate_Week_Of_Month}`
-      : item.Mandate_Week_Of_Year != null
-        ? `W${item.Mandate_Week_Of_Year}`
-        : "W0",
+    return {
+      week: `W${weekNumber}`,
+      weekNumber,
+      total,
+      successful,
+      active,
+      rejected,
+      suspended,
+      conversionRate
+    };
+  });
 
-    weekNumber: isSingleMonth ? item.Mandate_Week_Of_Month : item.Mandate_Week_Of_Year,
-    item
-  }))
-
-  // Group by label and aggregate
-  const aggregated = labeledData.reduce((acc, { label, weekNumber, item }) => {
-    if (!acc[label]) {
-      acc[label] = {
-        week: label,
-        weekNumber, // Keep for sorting
-        total: 0,
-        successful: 0,
-        active: 0,
-        rejected: 0,
-        suspended: 0,
-        conversionRate: 0
-      }
-    }
-
-    acc[label].total += Number(item.total_mandates ?? 0)
-    acc[label].successful += Number(item.successful ?? 0)
-    acc[label].active += item.status_summary.ACTIVE?.count || 0
-    acc[label].rejected += item.status_summary.REJECT?.count || 0
-    acc[label].suspended += item.status_summary.SUSPENDED?.count || 0
-
-    return acc
-  }, {} as Record<string, WeeklyData & { weekNumber: number }>)
-
-  // Convert back to array, recalculate rates, and sort
-  return Object.values(aggregated)
-    .filter(d => Number.isFinite(d.total))
-    .map(data => ({
-      ...data,
-      conversionRate: data.total && data.successful
-        ? parseFloat(((data.successful / data.total) * 100).toFixed(2))
-        : 0
-    }))
+  // Sort by week number and remove weekNumber from final output
+  return weeklyData
+    .filter(d => Number.isFinite(d.total) && d.weekNumber > 0)
     .sort((a, b) => a.weekNumber - b.weekNumber)
+    .map(({ weekNumber, ...rest }) => rest);
 }
 
 export function groupByMonth(data: PivotRenewal[]): Record<string, PivotRenewal[]> {
