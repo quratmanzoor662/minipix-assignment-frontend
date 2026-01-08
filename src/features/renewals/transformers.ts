@@ -42,10 +42,10 @@ export function transformWeeklyData(data: PivotRenewal[]): WeeklyData[] {
     const active = summary.ACTIVE?.count || 0;
     const rejected = summary.REJECT?.count || 0;
     const suspended = summary.SUSPENDED?.count || 0;
-    
+
     // Successful mandates are those with ACTIVE status
     const successful = active;
-    
+
     // Calculate conversion rate
     const conversionRate = total > 0 && successful > 0
       ? parseFloat(((successful / total) * 100).toFixed(2))
@@ -72,7 +72,7 @@ export function transformWeeklyData(data: PivotRenewal[]): WeeklyData[] {
 
 export function groupByMonth(data: PivotRenewal[]): Record<string, PivotRenewal[]> {
   return data.reduce((acc, item) => {
-    const month = item.Mandate_Month
+    const month = item.Mandate_Month || 'Unknown'
     if (!acc[month]) {
       acc[month] = []
     }
